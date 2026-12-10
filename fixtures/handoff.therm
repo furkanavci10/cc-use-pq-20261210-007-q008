@@ -1,0 +1,14 @@
+THERMAL 1
+grid 30 18 0.3 0.18
+clock 0.2 100000
+material lining 0.25 0.19 20000
+material core 0.7 0.4 56000
+block 0 5 0 18 lining 4
+block 5 25 0 18 core 4
+block 25 30 0 18 lining 4
+stage dispatch 6 0 insulated film 6 10 insulated insulated
+stage transfer 15 25 film 30 90 fixed 19 insulated film 32 40
+stage shelter 26 0 film 5 12 fixed 6 insulated insulated
+probe west-rim 0 8 6 10
+probe core 15 8 6 10
+probe top-rim 8 17 6 10

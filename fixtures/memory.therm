@@ -1,0 +1,12 @@
+THERMAL 1
+grid 448 352 1.4 1.1
+clock 0.01 10000
+material mat 0.4 0.33 70000
+material liner 0.2 0.17 52000
+block 0 56 0 352 liner 4
+block 56 384 0 352 mat 4
+block 384 448 0 352 liner 4
+stage transfer 0.06 15 film 23 60 fixed 10 insulated film 16 15
+stage cooldown 0.13 0 film 4 30 fixed 5 insulated insulated
+probe edge 0 90 5 0.1
+probe core 220 180 5 0.1
