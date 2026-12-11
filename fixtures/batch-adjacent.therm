@@ -1,0 +1,19 @@
+THERMAL 1
+# Two different inert samples ride the same pallet as ADJACENT batch positions.
+# The higher-heat hot-piece is lifted at the intermediate station right after
+# the carry stage; cool-piece stays on the pallet and takes the cold shock of
+# the shock stage. The shared face is severed at pickup and the newly exposed
+# cool face receives the shock west boundary through the cut-face link.
+grid 24 12 0.24 0.12
+clock 0.05 200000
+material hot 1.2 0.9 42000
+material cool 0.6 0.5 26000
+block 0 12 0 12 hot 38
+block 12 24 0 12 cool 12
+batch hot-piece 0 12 0 12
+batch cool-piece 12 24 0 12
+stage carry 4 0 film 18 8 film 18 8 film 22 60 insulated
+stage shock 9 0 film -18 25 film -18 25 film 6 120 fixed -12
+probe hot-core 6 6 30 20
+probe cool-edge 13 1 11 0.5
+probe cool-core 18 6 10 1000

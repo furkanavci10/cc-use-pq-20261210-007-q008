@@ -136,6 +136,22 @@ void validate(const Config& c) {
         require(p.x < c.nx && p.y < c.ny && between(p.threshold, -200, 1000) &&
             between(p.limit, 0, 1e16), "invalid probe coordinates or thresholds");
     }
+    require(c.batches.size() <= max_batches, "invalid batch count");
+    seen.clear();
+    for (const auto& b : c.batches) {
+        label(seen, b.name);
+        require(b.x0 < b.x1 && b.x1 <= c.nx && b.y0 < b.y1 && b.y1 <= c.ny,
+            "invalid batch rectangle");
+    }
+    for (std::size_t i = 0; i < c.batches.size(); ++i) {
+        for (std::size_t j = i + 1; j < c.batches.size(); ++j) {
+            const auto& a = c.batches[i];
+            const auto& b = c.batches[j];
+            const bool overlap_x = std::max(a.x0, b.x0) < std::min(a.x1, b.x1);
+            const bool overlap_y = std::max(a.y0, b.y0) < std::min(a.y1, b.y1);
+            require(!(overlap_x && overlap_y), "overlapping batch positions");
+        }
+    }
 }
 
 Config parse_config(std::istream& stream) {
@@ -179,6 +195,10 @@ Config parse_config(std::istream& stream) {
                 require(it != config.materials.end(), "undeclared material: " + material);
                 b.material = static_cast<std::size_t>(it - config.materials.begin());
                 config.blocks.push_back(b);
+            } else if (tag == "batch") {
+                Batch batch{};
+                read(row, batch.name, batch.x0, batch.x1, batch.y0, batch.y1);
+                config.batches.push_back(batch);
             } else if (tag == "stage") {
                 Stage stage{};
                 read(row, stage.name, stage.end, stage.generation);
@@ -222,6 +242,10 @@ std::string canonical_config(const Config& c) {
     for (const auto& b : c.blocks) {
         out << "block " << b.x0 << ' ' << b.x1 << ' ' << b.y0 << ' ' << b.y1 << ' '
             << c.materials[b.material].name << ' ' << b.initial << '\n';
+    }
+    for (const auto& b : c.batches) {
+        out << "batch " << b.name << ' ' << b.x0 << ' ' << b.x1 << ' ' << b.y0 << ' '
+            << b.y1 << '\n';
     }
     for (const auto& s : c.stages) {
         out << "stage " << s.name << ' ' << s.end << ' ' << s.generation;

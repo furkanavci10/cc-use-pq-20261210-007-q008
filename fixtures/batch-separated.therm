@@ -1,0 +1,21 @@
+THERMAL 1
+# Two different inert samples ride the same pallet as SEPARATED batch positions:
+# a rack/lining gap (and edge strips) stays on the pallet after the hot-piece is
+# removed. The cool-piece keeps exchanging through the rack links and the south
+# pallet face while the shock stage drives a cold external transient.
+grid 32 14 0.32 0.14
+clock 0.05 200000
+material hot 1.4 1.1 46000
+material cool 0.5 0.4 24000
+material rack 0.3 0.25 30000
+block 0 1 0 14 rack 6
+block 1 10 0 14 hot 40
+block 10 22 0 14 rack 6
+block 22 31 0 14 cool 14
+block 31 32 0 14 rack 6
+batch hot-piece 1 10 0 14
+batch cool-piece 22 31 0 14
+stage transport 5 0 film 16 6 film 16 6 film 20 80 insulated
+stage shock 11 0 film -20 30 film -20 30 film 4 120 fixed -15
+probe hot-core 5 7 32 10
+probe cool-near 23 1 12 0.5

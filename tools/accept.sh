@@ -18,3 +18,4 @@ grep '^reading west-rim transfer ' "$work/west"
 grep '^outcome review$' "$work/west"
 "$app" section "$scene" "$work/checkpoint" 0 9 2 12 6
 "$app" measure "$root/fixtures/memory.therm" 98304
+sh "$root/tools/batch-flow.sh" "$app" "$root" "$work/batch-flow"

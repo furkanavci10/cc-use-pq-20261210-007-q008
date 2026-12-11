@@ -44,6 +44,14 @@ struct Probe {
     double limit;
 };
 
+// A named transport batch position: a half-open grid rectangle occupied by one
+// inert sample on the pallet. Batches are pairwise disjoint; a pickup removes
+// the whole rectangle at a stage boundary.
+struct Batch {
+    std::string name;
+    std::size_t x0, x1, y0, y1;
+};
+
 struct Config {
     std::size_t nx = 0, ny = 0;
     double width = 0, height = 0, max_step = 0;
@@ -52,6 +60,7 @@ struct Config {
     std::vector<Block> blocks;
     std::vector<Stage> stages;
     std::vector<Probe> probes;
+    std::vector<Batch> batches;
 
     std::size_t cell(std::size_t x, std::size_t y) const;
     double dx() const;
@@ -62,6 +71,7 @@ struct Config {
 constexpr std::size_t max_cells = 262144;
 constexpr std::size_t max_stages = 128;
 constexpr std::size_t max_probes = 64;
+constexpr std::size_t max_batches = 64;
 
 const char* name_of(Face face);
 void validate(const Config& config);

@@ -1,0 +1,6 @@
+# Actual intermediate-station pickup record for the adjacent-batch case.
+# The higher-heat hot-piece is lifted after the carry stage (t = 4 s); the
+# record heat is the station figure reconciled with the independent extended
+# precision energy reference of the pre-removal field (gate 1e-6).
+PICKUP 1
+pickup hot-piece carry 22111.13294763022

@@ -42,3 +42,4 @@ inline thermal::Config base(std::size_t nx = 10, std::size_t ny = 6) {
 void numerics();
 void continuity();
 void contract();
+void batch_suite();

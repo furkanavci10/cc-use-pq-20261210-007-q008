@@ -1,0 +1,5 @@
+# Actual intermediate-station pickup record for the separated-batch case.
+# The higher-heat hot-piece is lifted after the transport stage (t = 5 s);
+# the rack gap and the cooler batch stay on the pallet for the shock stage.
+PICKUP 1
+pickup hot-piece transport 21400.142150479885

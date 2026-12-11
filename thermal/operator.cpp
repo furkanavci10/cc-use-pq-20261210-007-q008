@@ -28,19 +28,36 @@ double HeatRates::total() const { return source + sum(boundary); }
 double HeatOperator::volume() const { return config_.width * config_.height; }
 const Field& HeatOperator::initial() const { return initial_; }
 
-HeatOperator::HeatOperator(const Config& c)
-    : config_(checked_config(c)), capacity_(c.nx * c.ny), initial_(c.nx * c.ny),
-      internal_degree_(c.nx * c.ny, 0) {
-    const double dx = c.dx();
-    const double dy = c.dy();
-    std::vector<const Material*> materials(c.nx * c.ny);
-    for (const auto& b : c.blocks) {
-        const auto& m = c.materials[b.material];
+HeatOperator::HeatOperator(const Config& c) : config_(checked_config(c)) {
+    build(nullptr);
+}
+
+HeatOperator::HeatOperator(const Config& c, const std::vector<char>& active)
+    : config_(checked_config(c)) {
+    if (active.size() != c.nx * c.ny) throw std::runtime_error("active mask has wrong size");
+    build(&active);
+}
+
+void HeatOperator::build(const std::vector<char>* mask) {
+    const std::size_t count = config_.nx * config_.ny;
+    capacity_.assign(count, 0);
+    initial_.assign(count, 0);
+    internal_degree_.assign(count, 0);
+    active_.assign(count, 1);
+    restricted_ = mask != nullptr;
+    if (mask != nullptr) active_ = *mask;
+    active_volume_ = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (active_[i]) active_volume_ += config_.dx() * config_.dy();
+    }
+    std::vector<const Material*> materials(count, nullptr);
+    for (const auto& b : config_.blocks) {
+        const auto& m = config_.materials[b.material];
         for (std::size_t y = b.y0; y < b.y1; ++y) {
             for (std::size_t x = b.x0; x < b.x1; ++x) {
-                const auto cell = c.cell(x, y);
+                const auto cell = config_.cell(x, y);
                 materials[cell] = &m;
-                capacity_[cell] = dx * dy * m.capacity;
+                capacity_[cell] = config_.dx() * config_.dy() * m.capacity;
                 initial_[cell] = b.initial;
             }
         }
@@ -53,25 +70,44 @@ HeatOperator::HeatOperator(const Config& c)
     const auto add_side = [&](Face side, std::size_t cell, double area, double resistance) {
         exterior_[static_cast<std::size_t>(side)].push_back({cell, area, resistance});
     };
-    links_.reserve(2 * capacity_.size());
-    for (std::size_t y = 0; y < c.ny; ++y) {
-        for (std::size_t x = 0; x < c.nx; ++x) {
-            const auto cell = c.cell(x, y);
+    links_.reserve(2 * count);
+    for (std::size_t y = 0; y < config_.ny; ++y) {
+        for (std::size_t x = 0; x < config_.nx; ++x) {
+            const auto cell = config_.cell(x, y);
+            if (!active_[cell]) continue;
             const auto& material = *materials[cell];
-            if (x + 1 < c.nx) {
-                const auto right = c.cell(x + 1, y);
-                add_link(cell, right, conductance(material.kx, materials[right]->kx, dx, dy));
+            if (x + 1 < config_.nx) {
+                const auto right = config_.cell(x + 1, y);
+                if (active_[right]) {
+                    add_link(cell, right, conductance(material.kx, materials[right]->kx,
+                        config_.dx(), config_.dy()));
+                } else {
+                    add_side(Face::east, cell, config_.dy(), 0.5 * config_.dx() / material.kx);
+                }
             } else {
-                add_side(Face::east, cell, dy, 0.5 * dx / material.kx);
+                add_side(Face::east, cell, config_.dy(), 0.5 * config_.dx() / material.kx);
             }
-            if (y + 1 < c.ny) {
-                const auto above = c.cell(x, y + 1);
-                add_link(cell, above, conductance(material.ky, materials[above]->ky, dy, dx));
+            if (y + 1 < config_.ny) {
+                const auto above = config_.cell(x, y + 1);
+                if (active_[above]) {
+                    add_link(cell, above, conductance(material.ky, materials[above]->ky,
+                        config_.dy(), config_.dx()));
+                } else {
+                    add_side(Face::north, cell, config_.dx(), 0.5 * config_.dy() / material.ky);
+                }
             } else {
-                add_side(Face::north, cell, dx, 0.5 * dy / material.ky);
+                add_side(Face::north, cell, config_.dx(), 0.5 * config_.dy() / material.ky);
             }
-            if (!x) add_side(Face::west, cell, dy, 0.5 * dx / material.kx);
-            if (!y) add_side(Face::south, cell, dx, 0.5 * dy / material.ky);
+            if (x == 0) {
+                add_side(Face::west, cell, config_.dy(), 0.5 * config_.dx() / material.kx);
+            } else if (!active_[cell - 1]) {
+                add_side(Face::west, cell, config_.dy(), 0.5 * config_.dx() / material.kx);
+            }
+            if (y == 0) {
+                add_side(Face::south, cell, config_.dx(), 0.5 * config_.dy() / material.ky);
+            } else if (!active_[cell - config_.nx]) {
+                add_side(Face::south, cell, config_.dx(), 0.5 * config_.dy() / material.ky);
+            }
         }
     }
 }
@@ -80,8 +116,13 @@ BoundaryOperator HeatOperator::prepare(const Stage& stage) const {
     BoundaryOperator result;
     result.diagonal = internal_degree_;
     const double local_source = stage.generation * config_.dx() * config_.dy();
-    result.forcing.assign(capacity_.size(), local_source);
-    result.source = stage.generation * volume();
+    result.forcing.assign(capacity_.size(), 0.0);
+    for (std::size_t cell = 0; cell < capacity_.size(); ++cell) {
+        if (active_[cell]) result.forcing[cell] = local_source;
+    }
+    // The unmasked operator keeps the original whole-domain volume expression so
+    // baseline evidence stays bit-stable; masked phases source only active cells.
+    result.source = stage.generation * (restricted_ ? active_volume_ : volume());
     for (std::size_t side = 0; side < exterior_.size(); ++side) {
         const auto& boundary = stage.sides[side];
         const auto& faces = exterior_[side];
@@ -95,10 +136,12 @@ BoundaryOperator HeatOperator::prepare(const Stage& stage) const {
     }
     double worst = 0;
     for (std::size_t cell = 0; cell < capacity_.size(); ++cell) {
-        worst = std::max(worst, result.diagonal[cell] / capacity_[cell]);
+        if (active_[cell]) worst = std::max(worst, result.diagonal[cell] / capacity_[cell]);
     }
-    if (!std::isfinite(worst) || worst <= 0) throw std::runtime_error("invalid heat operator rate");
-    result.stable_step = 0.9 / worst;
+    if (!std::isfinite(worst)) throw std::runtime_error("invalid heat operator rate");
+    // An empty active domain has no rate; callers step a frozen field with the
+    // user step bound instead of rejecting the completed handoff.
+    result.stable_step = worst > 0 ? 0.9 / worst : std::numeric_limits<double>::infinity();
     return result;
 }
 
@@ -126,7 +169,7 @@ HeatRates HeatOperator::evaluate(const BoundaryOperator& boundary, const Field& 
         rate.boundary[side] = combined;
     }
     for (std::size_t i = 0; i < capacity_.size(); ++i) {
-        slope[i] /= capacity_[i];
+        if (active_[i]) slope[i] /= capacity_[i];
     }
     return rate;
 }
@@ -136,6 +179,28 @@ double HeatOperator::energy(const Field& values) const {
     long double total = 0;
     for (std::size_t i = 0; i < values.size(); ++i) {
         total += static_cast<long double>(capacity_[i]) * values[i];
+    }
+    return static_cast<double>(total);
+}
+
+double HeatOperator::energy_mask(const Field& values, const std::vector<char>& mask) const {
+    if (values.size() != capacity_.size() || mask.size() != capacity_.size()) {
+        throw std::runtime_error("masked energy field has wrong size");
+    }
+    long double total = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (mask[i]) total += static_cast<long double>(capacity_[i]) * values[i];
+    }
+    return static_cast<double>(total);
+}
+
+double HeatOperator::energy_cells(const Field& values,
+    const std::vector<std::size_t>& cells) const {
+    if (values.size() != capacity_.size()) throw std::runtime_error("energy field has wrong size");
+    long double total = 0;
+    for (std::size_t cell : cells) {
+        if (cell >= capacity_.size()) throw std::runtime_error("energy cell out of range");
+        total += static_cast<long double>(capacity_[cell]) * values[cell];
     }
     return static_cast<double>(total);
 }

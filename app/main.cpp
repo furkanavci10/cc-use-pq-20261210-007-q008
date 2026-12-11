@@ -1,3 +1,4 @@
+#include "batch/settlement.hpp"
 #include "continuity/checkpoint.hpp"
 #include "continuity/files.hpp"
 #include "continuity/report.hpp"
@@ -22,7 +23,12 @@ void usage(std::ostream& out) {
         << "thermal-handoff verify <scenario> <report>\n"
         << "thermal-handoff measure <scenario> <maximum-KiB>\n"
         << "thermal-handoff compare <scenario> <checkpoint> <survey>\n"
-        << "thermal-handoff section <scenario> <checkpoint> <x0> <x1> <y0> <y1> <threshold>\n";
+        << "thermal-handoff section <scenario> <checkpoint> <x0> <x1> <y0> <y1> <threshold>\n"
+        << "thermal-handoff settle <scenario> <pickups> <batch-report>\n"
+        << "thermal-handoff settle-resume <scenario> <pickups> <checkpoint> <batch-report>\n"
+        << "thermal-handoff settle-verify <scenario> <pickups> <batch-report>\n"
+        << "thermal-handoff batch-inspect <batch-report> <batch-or-probe>\n"
+        << "thermal-handoff checkpoint-report <scenario> <checkpoint> <report>\n";
 }
 
 std::size_t cardinal(const std::string& text, bool zero_allowed = false) {
@@ -60,6 +66,55 @@ int process(const std::vector<std::string>& args) {
         const double threshold = std::stod(args[7], &parsed);
         if (parsed != args[7].size()) throw std::runtime_error("invalid section threshold");
         std::cout << format_section(config, run, inspect_section(config, run, section, threshold));
+        return 0;
+    }
+    if (command == "batch-inspect" && args.size() == 3) {
+        std::cout << batch_inspect_report(read_file(args[1], 16 * 1024 * 1024), args[2]);
+        return 0;
+    }
+    if (command == "checkpoint-report" && args.size() == 4) {
+        const auto config = load_config(args[1]);
+        const auto run = load_checkpoint(args[2], config);
+        save_report(args[3], config, run);
+        std::cout << "checkpoint-report stages=" << run.completed << " steps=" << run.steps << '\n';
+        return 0;
+    }
+    if (command == "settle" && args.size() == 4) {
+        const auto config = load_config(args[1]);
+        const auto manifest = read_pickup_manifest(args[2], config);
+        const auto outcome = run_batch_settlement(config, manifest);
+        write_once(args[3], outcome.report);
+        std::cout << "batch-report stages=" << config.stages.size() << " steps=" << outcome.total_steps
+            << " carries=" << outcome.carries.size()
+            << " energy-checks=" << (outcome.energy_checks_ok ? "ok" : "fail")
+            << " records=" << (outcome.records_ok ? "ok" : "fail") << '\n';
+        for (const auto& carry : outcome.carries) {
+            std::cout << "carry " << carry.batch << " model=" << carry.model_heat
+                << " reference=" << carry.reference_heat
+                << " rel-error=" << carry.carry_rel_error << '\n';
+        }
+        for (const auto& closure : outcome.racks) {
+            std::cout << "rack " << closure.after_batch << " rel-error=" << closure.relative_error
+                << " pallet=" << closure.exchange_model.boundary[2] << '\n';
+        }
+        return outcome.closure_ok ? 0 : 1;
+    }
+    if (command == "settle-resume" && args.size() == 5) {
+        const auto config = load_config(args[1]);
+        const auto manifest = read_pickup_manifest(args[2], config);
+        const auto prefix = load_checkpoint(args[3], config);
+        const auto outcome = resume_batch_settlement(config, manifest, prefix);
+        write_once(args[4], outcome.report);
+        std::cout << "batch-resume stages=" << config.stages.size() << " steps=" << outcome.total_steps
+            << " carries=" << outcome.carries.size()
+            << " closure=" << (outcome.closure_ok ? "pass" : "fail") << '\n';
+        return outcome.closure_ok ? 0 : 1;
+    }
+    if (command == "settle-verify" && args.size() == 4) {
+        const auto config = load_config(args[1]);
+        const auto manifest = read_pickup_manifest(args[2], config);
+        verify_batch_report(args[3], config, manifest);
+        std::cout << "batch-verified\n";
         return 0;
     }
     const bool direct = command == "run" && args.size() == 3;
